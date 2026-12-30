@@ -170,6 +170,26 @@ class LoadConfigFilesTests(TestCase):
         self.assertEqual(args.a, 21)
         self.assertEqual(args.b, "two three four")
 
+    def test_shlex_config_preserves_embedded_quotes(self) -> None:
+        """Regression test for issue #72: quotes inside a token must not be stripped."""
+
+        class QuoteConfigTap(Tap):
+            a: str
+            b: str
+            c: str
+
+        with TemporaryDirectory() as temp_dir:
+            fname = os.path.join(temp_dir, "config.txt")
+
+            with open(fname, "w") as f:
+                f.write("""--a b'a'r --b 'say "hi"' --c "b'a'r" # inline comment""")
+
+            args = QuoteConfigTap(config_files=[fname]).parse_args([])
+
+        self.assertEqual(args.a, "b'a'r")
+        self.assertEqual(args.b, 'say "hi"')
+        self.assertEqual(args.c, "b'a'r")
+
 
 if __name__ == "__main__":
     unittest.main()
