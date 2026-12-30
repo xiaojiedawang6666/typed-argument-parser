@@ -6,7 +6,7 @@ from copy import deepcopy
 from functools import partial
 from pathlib import Path
 from pprint import pformat
-from shlex import quote, split
+from shlex import quote, shlex, split
 from types import MethodType, UnionType
 from typing import (
     Any,
@@ -54,6 +54,36 @@ BOXED_TYPES = BOXED_COLLECTION_TYPES | OPTIONAL_TYPES
 _NO_DEFAULT = object()
 
 TapType = TypeVar("TapType", bound="Tap")
+
+
+def _split_config_args(arg_string: str) -> List[str]:
+    """Split config file contents while preserving quotes embedded inside a token.
+
+    ``shlex.split(..., posix=True)`` strips *all* quotes, so ``--foo b'a'r`` is
+    incorrectly parsed as ``--foo bar`` (issue #72).  Tokenizing with
+    ``posix=False`` preserves inner quotes; we then remove only a matching pair
+    of quotes that wraps an entire token (e.g. ``"two three four"``).  Tokens
+    containing backslash escapes still defer to POSIX splitting to keep
+    shell-style escaping compatible.
+    """
+    lexer = shlex(arg_string, posix=False)
+    lexer.whitespace_split = True
+    lexer.commenters = "#"
+    raw_tokens = []
+    for token in lexer:
+        if len(token) >= 2 and token[0] == token[-1] and token[0] in ("'", '"'):
+            token = token[1:-1]
+        raw_tokens.append(token)
+
+    try:
+        posix_tokens = split(arg_string, comments=True)
+    except ValueError:
+        return raw_tokens
+
+    if len(posix_tokens) != len(raw_tokens):
+        return posix_tokens
+
+    return [posix_token if "\\" in raw_token else raw_token for raw_token, posix_token in zip(raw_tokens, posix_tokens)]
 
 
 class Tap(ArgumentParser):
@@ -495,7 +525,7 @@ class Tap(ArgumentParser):
         if legacy_config_parsing:
             splitter = lambda arg_string: arg_string.split()
         else:
-            splitter = lambda arg_string: split(arg_string, comments=True)
+            splitter = _split_config_args
 
         config_args = [arg for args_from_config in self.args_from_configs for arg in splitter(args_from_config)]
 
